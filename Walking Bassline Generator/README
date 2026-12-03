@@ -1,1 +1,9 @@
+For Presentation: Em7b5 | A7 | Dm | Dm | Gmin7 | C7 | Fmaj7 | Em7b5 A7 | Dmin | Gmin7 | Bb7 | Em7b5 A7 | Dm7 | Bb7 A7 | Dm | Dm
 
+Logs:
+
+8: Nov 23 (2 hrs)
+I began by planning and designing a simple jazz walking bassline generator. Next I made the basic HTML structure and CSS styling, including a dark jazz-inspired color scheme, chord progression input, tempo selector, and walking style options. After that, I had some extra time to design the output section to display the generated bass notes in individual measures, making the application easy to understand and navigate.
+
+9: Nov 30 (3hrs)
+Mostly focused on implementing the generator's functionality using JavaScript & added chord recognition for common jazz chords, including major seventh, minor seventh, and dominant seventh chords.  Then, I developed a system that generates four bass notes per measure using chord tones and approaching notes. Finally, I added audio playback using the Web Audio API, allowing users to hear the generated bassline, adjust the tempo, and experiment with different chord progressions and walking styles.
