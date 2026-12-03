@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jazz Walk — Walking Bassline Generator</title>
+<style>
+  :root { --bg:#101820; --panel:#192832; --panel2:#223541; --cream:#f4ecd8; --muted:#b9c5c7; --gold:#e7b85c; --mint:#8ed6bd; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:28px 16px; background:var(--bg); color:var(--cream); font:16px/1.5 Arial, sans-serif; }
+  main { max-width:900px; margin:auto; }
+  header { text-align:center; margin-bottom:24px; }
+  .eyebrow { color:var(--mint); letter-spacing:3px; font-size:12px; font-weight:bold; }
+  h1 { margin:5px 0; font-family:Georgia,serif; font-size:clamp(32px,6vw,48px); }
+  header p { color:var(--muted); margin:0; }
+  .panel { background:var(--panel); border:1px solid #314651; border-radius:14px; padding:20px; margin:16px 0; }
+  .controls { display:grid; grid-template-columns:2fr 1fr 1fr; gap:14px; }
+  label { display:block; color:var(--muted); font-size:13px; margin-bottom:6px; }
+  input, select { width:100%; padding:12px; border-radius:8px; border:1px solid #50636b; background:#0f1b22; color:var(--cream); font:inherit; }
+  .hint { color:var(--muted); font-size:12px; margin-top:6px; }
+  .buttons { display:flex; flex-wrap:wrap; gap:10px; margin-top:16px; }
+  button { border:0; border-radius:8px; padding:11px 17px; font-weight:bold; cursor:pointer; background:var(--gold); color:#18232a; }
+  button.secondary { background:var(--panel2); color:var(--cream); border:1px solid #50636b; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline:3px solid var(--mint); outline-offset:2px; }
+  #message { color:#ffcf91; min-height:22px; font-size:13px; margin-top:8px; }
+  h2 { font-family:Georgia,serif; margin:0 0 12px; font-size:23px; }
+  .meta { color:var(--muted); font-size:13px; margin-bottom:12px; }
+  .bar-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(175px,1fr)); gap:10px; }
+  .bar { background:#0f1b22; border:1px solid #3a505c; border-radius:10px; padding:12px; }
+  .bar-title { display:flex; justify-content:space-between; color:var(--gold); font-size:13px; margin-bottom:8px; }
+  .notes { display:grid; grid-template-columns:repeat(4,1fr); gap:5px; }
+  .note { text-align:center; padding:9px 3px; background:#29404b; border-radius:6px; font-weight:bold; }
+  .note small { display:block; color:var(--muted); font-size:10px; font-weight:normal; }
+  .note.active { background:var(--mint); color:#10211d; }
+  .note.active small { color:#25483e; }
+  .footer { text-align:center; color:var(--muted); font-size:12px; margin-top:22px; }
+  @media(max-width:650px) { .controls { grid-template-columns:1fr; } body { padding:18px 12px; } .panel { padding:15px; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">A SMALL JAZZ PRACTICE TOOL</div>
+    <h1>Jazz Walk</h1>
+    <p>Build a simple four-beat walking bassline from your chord changes.</p>
+  </header>
+
+  <section class="panel">
+    <div class="controls">
+      <div>
+        <label for="progression">Chord progression</label>
+        <input id="progression" value="Cmaj7 | A7 | Dm7 | G7" aria-describedby="chordHint">
+        <div class="hint" id="chordHint">Separate bars with |. Example: Fmaj7 | D7 | Gm7 | C7</div>
+      </div>
+      <div>
+        <label for="tempo">Tempo (BPM)</label>
+        <input id="tempo" type="number" min="50" max="220" value="120">
+      </div>
+      <div>
+        <label for="style">Walking style</label>
+        <select id="style">
+          <option value="classic">Classic walk</option>
+          <option value="simple">Chord tones</option>
+          <option value="chromatic">More chromatic</option>
+        </select>
+      </div>
+    </div>
+    <div class="buttons">
+      <button id="generate">Generate bassline</button>
+      <button class="secondary" id="play">▶ Play</button>
+      <button class="secondary" id="stop">■ Stop</button>
+    </div>
+    <div id="message" role="status" aria-live="polite"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Your bassline</h2>
+    <div class="meta" id="summary">4 bars · 4 beats per bar · quarter-note feel</div>
+    <div class="bar-grid" id="output">
+      <div class="bar"><div class="bar-title"><span>Bar 1 · Cmaj7</span><span>4/4</span></div><div class="notes"><div class="note">C2<small>Beat 1</small></div><div class="note">E2<small>Beat 2</small></div><div class="note">G2<small>Beat 3</small></div><div class="note">B2<small>Beat 4</small></div></div></div>
+    </div>
+  </section>
+  <div class="footer">Tip: Try a ii–V–I progression, such as Dm7 | G7 | Cmaj7 | Cmaj7.</div>
+</main>
+<script>
+const pitchClasses = {C:0,"C#":1,Db:1,D:2,"D#":3,Eb:3,E:4,F:5,"F#":6,Gb:6,G:7,"G#":8,Ab:8,A:9,"A#":10,Bb:10,B:11};
+const names = ["C","C#","D","Eb","E","F","F#","G","Ab","A","Bb","B"];
+let currentBars = [];
+let audioContext = null;
+let activeNodes = [];
+let playbackTimers = [];
+
+function parseChord(raw) {
+  const match = raw.trim().match(/^([A-G](?:#|b)?)(.*)$/i);
+  if (!match) return null;
+  const rootName = match[1][0].toUpperCase() + match[1].slice(1);
+  if (!(rootName in pitchClasses)) return null;
+  const suffix = match[2].toLowerCase().replace(/\s/g,"");
+  let intervals;
+  if (suffix.includes("dim") || suffix.includes("°")) intervals = [0,3,6,9];
+  else if (suffix.includes("m7b5") || suffix.includes("ø")) intervals = [0,3,6,10];
+  else if (suffix.startsWith("m") || suffix.startsWith("-")) intervals = suffix.includes("maj") ? [0,3,7,11] : [0,3,7,10];
+  else if (suffix.includes("maj7") || suffix.includes("ma7") || suffix.includes("Δ")) intervals = [0,4,7,11];
+  else if (suffix.includes("7")) intervals = [0,4,7,10];
+  else if (suffix.includes("m")) intervals = [0,3,7,10];
+  else intervals = [0,4,7,10];
+  return { label:raw.trim(), root:pitchClasses[rootName], intervals };
+}
+function noteName(midi) { return names[((midi % 12) + 12) % 12] + (Math.floor(midi/12)-1); }
+function makeLine(chords, style) {
+  return chords.map((chord, index) => {
+    const next = chords[(index+1)%chords.length];
+    const rootMidi = 36 + chord.root;
+    const chordTones = chord.intervals.map(i => rootMidi+i);
+    const third = rootMidi + chord.intervals[1];
+    const fifth = rootMidi + chord.intervals[2];
+    const seventh = rootMidi + (chord.intervals[3] ?? 10);
+    let beat3 = fifth, beat4;
+    if (style === "simple") {
+      beat3 = chordTones[0] + 12;
+      beat4 = chordTones[1];
+    }
+    const nextRoot = 36 + next.root;
+    if (style === "chromatic") {
+      beat4 = nextRoot > rootMidi ? nextRoot-1 : nextRoot+1;
+    } else {
+      const direction = nextRoot >= rootMidi ? 1 : -1;
+      beat4 = nextRoot - direction;
+      if (Math.abs(beat4-rootMidi) > 5) beat4 = seventh;
+    }
+    return [rootMidi, third, beat3, beat4].map((midi, beat) => ({
+      midi, name:noteName(midi), beat:beat+1
+    }));
+  });
+}
+function render() {
+  const output = document.getElementById("output");
+  output.innerHTML = "";
+  currentBars.forEach((bar, i) => {
+    const chord = document.createElement("div");
+    chord.className = "bar";
+    const title = document.createElement("div");
+    title.className = "bar-title";
+    title.innerHTML = `<span>Bar ${i+1} · ${bar.chord}</span><span>4/4</span>`;
+    const notes = document.createElement("div");
+    notes.className = "notes";
+    bar.notes.forEach((n) => {
+      const cell = document.createElement("div");
+      cell.className = "note";
+      cell.innerHTML = `${n.name}<small>Beat ${n.beat}</small>`;
+      notes.appendChild(cell);
+    });
+    chord.append(title, notes);
+    output.appendChild(chord);
+  });
+  document.getElementById("summary").textContent =
+    `${currentBars.length} bars · 4 beats per bar · ${document.getElementById("tempo").value} BPM`;
+}
+document.getElementById("generate").addEventListener("click", () => {
+  stopPlayback();
+  const raw = document.getElementById("progression").value.split("|").map(s=>s.trim()).filter(Boolean);
+  const chords = raw.map(parseChord);
+  const bad = chords.findIndex(c=>!c);
+  const tempo = Number(document.getElementById("tempo").value);
+  if (!raw.length || bad !== -1) {
+    document.getElementById("message").textContent = `Check chord ${bad >= 0 ? `"${raw[bad]}"` : "progression"}. Use chord names such as Cmaj7, Dm7, or G7.`;
+    return;
+  }
+  if (!Number.isFinite(tempo) || tempo < 50 || tempo > 220) {
+    document.getElementById("message").textContent = "Choose a tempo from 50 to 220 BPM.";
+    return;
+  }
+  const style = document.getElementById("style").value;
+  currentBars = makeLine(chords, style).map((notes,i)=>({chord:chords[i].label,notes}));
+  render();
+  document.getElementById("message").textContent = "Bassline generated. Press Play to hear it.";
+});
+function stopPlayback() {
+  playbackTimers.forEach(clearTimeout);
+  playbackTimers = [];
+  activeNodes.forEach(node => { try { node.stop(); } catch(e) {} });
+  activeNodes = [];
+  document.querySelectorAll(".note").forEach(el=>el.classList.remove("active"));
+}
+function playBassNote(midi, start, duration) {
+  const frequency = 440 * Math.pow(2, (midi-69)/12);
+  const osc = audioContext.createOscillator();
+  const gain = audioContext.createGain();
+  osc.type = "triangle";
+  osc.frequency.setValueAtTime(frequency, start);
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.exponentialRampToValueAtTime(0.24, start+0.015);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start+duration);
+  osc.connect(gain).connect(audioContext.destination);
+  osc.start(start);
+  osc.stop(start+duration+0.02);
+  activeNodes.push(osc);
+}
+document.getElementById("play").addEventListener("click", async () => {
+  if (!currentBars.length) document.getElementById("generate").click();
+  if (!currentBars.length) return;
+  stopPlayback();
+  audioContext = audioContext || new (window.AudioContext || window.webkitAudioContext)();
+  await audioContext.resume();
+  const bpm = Number(document.getElementById("tempo").value);
+  const beatSeconds = 60/bpm;
+  const cells = [...document.querySelectorAll(".note")];
+  const start = audioContext.currentTime + 0.08;
+  currentBars.flatMap(b=>b.notes).forEach((n,i) => {
+    const when = start + i*beatSeconds;
+    playBassNote(n.midi, when, beatSeconds*0.82);
+    playbackTimers.push(setTimeout(() => {
+      cells.forEach(c=>c.classList.remove("active"));
+      if (cells[i]) cells[i].classList.add("active");
+    }, i*beatSeconds*1000));
+  });
+  playbackTimers.push(setTimeout(()=>cells.forEach(c=>c.classList.remove("active")),
+    currentBars.length*4*beatSeconds*1000));
+  document.getElementById("message").textContent = "Playing your walking bassline…";
+});
+document.getElementById("stop").addEventListener("click", () => {
+  stopPlayback();
+  document.getElementById("message").textContent = "Playback stopped.";
+});
+document.getElementById("generate").click();
+</script>
+</body>
+</html>
